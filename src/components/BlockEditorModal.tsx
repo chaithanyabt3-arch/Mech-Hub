@@ -1,34 +1,61 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
+  ArrowDown,
+  ArrowUp,
   CheckSquare,
   FileText,
-  HelpCircle,
+  Image as ImageIcon,
   Link2,
   Plus,
   Sigma,
   Table2,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import { createId } from '../store/useWorkspaceStore'
-import type { BlockPayload, BlockType, ChecklistItem, ContentBlock } from '../types'
+import type { BlockPart, BlockType, ContentBlock } from '../types'
+import { compressImageFile } from '../utils/imageUtils'
 
 interface BlockEditorModalProps {
   open: boolean
   initialType?: BlockType
   editingBlock?: ContentBlock | null
   onClose: () => void
-  onSave: (title: string, payload: BlockPayload) => void
+  onSave: (title: string, parts: BlockPart[]) => void
 }
 
-const BLOCK_TYPES: { id: BlockType; label: string; icon: React.ComponentType<{ className?: string }>; desc: string }[] = [
-  { id: 'note', label: 'Note', icon: FileText, desc: 'Text, study notes, summaries' },
-  { id: 'formula', label: 'Formula', icon: Sigma, desc: 'Equation + variable definitions' },
-  { id: 'checklist', label: 'Checklist', icon: CheckSquare, desc: 'Interactive steps / tasks' },
-  { id: 'mcq', label: 'MCQ Quiz', icon: HelpCircle, desc: 'Question, 4 options & answer' },
-  { id: 'link', label: 'Resource Link', icon: Link2, desc: 'URL to videos, docs, PDFs' },
-  { id: 'table', label: 'Table', icon: Table2, desc: 'BOM, specs, comparison rows' },
+const PART_BUTTONS: {
+  type: BlockType
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  badgeClass: string
+}[] = [
+  { type: 'note', label: 'Note', icon: FileText, badgeClass: 'text-slate-600 dark:text-slate-300' },
+  { type: 'formula', label: 'Formula', icon: Sigma, badgeClass: 'text-sky-600 dark:text-sky-400' },
+  { type: 'checklist', label: 'Checklist', icon: CheckSquare, badgeClass: 'text-emerald-600 dark:text-emerald-400' },
+  { type: 'image', label: 'Image', icon: ImageIcon, badgeClass: 'text-rose-600 dark:text-rose-400' },
+  { type: 'link', label: 'Link', icon: Link2, badgeClass: 'text-violet-600 dark:text-violet-400' },
+  { type: 'table', label: 'Table', icon: Table2, badgeClass: 'text-cyan-600 dark:text-cyan-400' },
 ]
+
+function createEmptyPart(type: BlockType): BlockPart {
+  const id = createId('prt')
+  switch (type) {
+    case 'note':
+      return { id, type: 'note', data: { body: '' } }
+    case 'formula':
+      return { id, type: 'formula', data: { expression: '', variables: '' } }
+    case 'checklist':
+      return { id, type: 'checklist', data: { items: [{ id: createId('chk'), text: '', done: false }] } }
+    case 'image':
+      return { id, type: 'image', data: { src: '', caption: '', alt: '' } }
+    case 'link':
+      return { id, type: 'link', data: { url: '', description: '' } }
+    case 'table':
+      return { id, type: 'table', data: { headers: ['Column 1', 'Column 2', 'Column 3'], rows: [['', '', '']] } }
+  }
+}
 
 export const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
   open,
@@ -37,451 +64,638 @@ export const BlockEditorModal: React.FC<BlockEditorModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const [type, setType] = useState<BlockType>(initialType)
   const [title, setTitle] = useState('')
-
-  // Note
-  const [noteBody, setNoteBody] = useState('')
-  // Formula
-  const [expression, setExpression] = useState('')
-  const [variables, setVariables] = useState('')
-  // Checklist
-  const [items, setItems] = useState<ChecklistItem[]>([{ id: createId('chk'), text: '', done: false }])
-  // MCQ
-  const [question, setQuestion] = useState('')
-  const [options, setOptions] = useState<[string, string, string, string]>(['', '', '', ''])
-  const [correctIndex, setCorrectIndex] = useState(0)
-  const [explanation, setExplanation] = useState('')
-  // Link
-  const [url, setUrl] = useState('')
-  const [linkDesc, setLinkDesc] = useState('')
-  // Table
-  const [headers, setHeaders] = useState<string[]>(['Item', 'Value', 'Notes'])
-  const [rows, setRows] = useState<string[][]>([['', '', '']])
+  const [parts, setParts] = useState<BlockPart[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [uploadingPartId, setUploadingPartId] = useState<string | null>(null)
+  const scrollEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
+    setError(null)
     if (editingBlock) {
-      setType(editingBlock.type)
       setTitle(editingBlock.title)
-      if (editingBlock.type === 'note') setNoteBody(editingBlock.data.body)
-      if (editingBlock.type === 'formula') {
-        setExpression(editingBlock.data.expression)
-        setVariables(editingBlock.data.variables)
-      }
-      if (editingBlock.type === 'checklist') {
-        setItems(editingBlock.data.items.length ? editingBlock.data.items : [{ id: createId('chk'), text: '', done: false }])
-      }
-      if (editingBlock.type === 'mcq') {
-        setQuestion(editingBlock.data.question)
-        setOptions([...editingBlock.data.options] as [string, string, string, string])
-        setCorrectIndex(editingBlock.data.correctIndex)
-        setExplanation(editingBlock.data.explanation)
-      }
-      if (editingBlock.type === 'link') {
-        setUrl(editingBlock.data.url)
-        setLinkDesc(editingBlock.data.description)
-      }
-      if (editingBlock.type === 'table') {
-        setHeaders([...editingBlock.data.headers])
-        setRows(editingBlock.data.rows.map((r) => [...r]))
-      }
+      setParts(JSON.parse(JSON.stringify(editingBlock.parts)) as BlockPart[])
     } else {
-      setType(initialType)
       setTitle('')
-      setNoteBody('')
-      setExpression('')
-      setVariables('')
-      setItems([{ id: createId('chk'), text: '', done: false }])
-      setQuestion('')
-      setOptions(['', '', '', ''])
-      setCorrectIndex(0)
-      setExplanation('')
-      setUrl('')
-      setLinkDesc('')
-      setHeaders(['Column 1', 'Column 2', 'Column 3'])
-      setRows([['', '', '']])
+      setParts([createEmptyPart(initialType)])
     }
   }, [open, editingBlock, initialType])
 
   if (!open) return null
 
+  const appendPart = (type: BlockType) => {
+    setParts((prev) => [...prev, createEmptyPart(type)])
+    setError(null)
+    setTimeout(() => {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }, 30)
+  }
+
+  const updatePart = (partId: string, updater: (p: BlockPart) => BlockPart) => {
+    setParts((prev) => prev.map((p) => (p.id === partId ? updater(p) : p)))
+  }
+
+  const movePart = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir
+    if (target < 0 || target >= parts.length) return
+    setParts((prev) => {
+      const next = [...prev]
+      ;[next[idx], next[target]] = [next[target], next[idx]]
+      return next
+    })
+  }
+
+  const removePart = (partId: string) => {
+    setParts((prev) => prev.filter((p) => p.id !== partId))
+  }
+
+  const handleImageFile = async (partId: string, file: File) => {
+    try {
+      setUploadingPartId(partId)
+      setError(null)
+      const dataUrl = await compressImageFile(file)
+      updatePart(partId, (p) =>
+        p.type === 'image' ? { ...p, data: { ...p.data, src: dataUrl, alt: p.data.alt || file.name } } : p
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not process image.')
+    } finally {
+      setUploadingPartId(null)
+    }
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    const cleanTitle = title.trim() || BLOCK_TYPES.find((t) => t.id === type)?.label || 'Untitled'
+    if (parts.length === 0) {
+      setError('Add at least one block (Note, Formula, Checklist, Image, Link, or Table).')
+      return
+    }
 
-    let payload: BlockPayload
-    if (type === 'note') {
-      payload = { type: 'note', data: { body: noteBody } }
-    } else if (type === 'formula') {
-      if (!expression.trim()) return
-      payload = { type: 'formula', data: { expression: expression.trim(), variables: variables.trim() } }
-    } else if (type === 'checklist') {
-      const cleanItems = items.filter((it) => it.text.trim())
-      if (cleanItems.length === 0) return
-      payload = { type: 'checklist', data: { items: cleanItems.map((it) => ({ ...it, text: it.text.trim() })) } }
-    } else if (type === 'mcq') {
-      if (!question.trim()) return
-      payload = {
-        type: 'mcq',
-        data: {
-          question: question.trim(),
-          options: options.map((o) => o.trim() || '—') as [string, string, string, string],
-          correctIndex,
-          explanation: explanation.trim(),
-        },
-      }
-    } else if (type === 'link') {
-      if (!url.trim()) return
-      const normalized = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`
-      payload = { type: 'link', data: { url: normalized, description: linkDesc.trim() } }
-    } else {
-      const cleanHeaders = headers.map((h, i) => h.trim() || `Col ${i + 1}`)
-      const cleanRows = rows.filter((r) => r.some((cell) => cell.trim()))
-      payload = {
-        type: 'table',
-        data: { headers: cleanHeaders, rows: cleanRows.length ? cleanRows : [cleanHeaders.map(() => '')] },
+    // Clean & filter empty parts gracefully
+    const cleaned: BlockPart[] = []
+    for (const part of parts) {
+      if (part.type === 'note') {
+        if (part.data.body.trim()) {
+          cleaned.push({ ...part, data: { body: part.data.body } })
+        }
+      } else if (part.type === 'formula') {
+        if (part.data.expression.trim()) {
+          cleaned.push({
+            ...part,
+            data: { expression: part.data.expression.trim(), variables: part.data.variables.trim() },
+          })
+        }
+      } else if (part.type === 'checklist') {
+        const items = part.data.items.filter((i) => i.text.trim()).map((i) => ({ ...i, text: i.text.trim() }))
+        if (items.length > 0) {
+          cleaned.push({ ...part, data: { items } })
+        }
+      } else if (part.type === 'image') {
+        if (part.data.src.trim()) {
+          cleaned.push({
+            ...part,
+            data: {
+              src: part.data.src.trim(),
+              caption: part.data.caption.trim(),
+              alt: part.data.alt.trim() || 'Uploaded image',
+            },
+          })
+        }
+      } else if (part.type === 'link') {
+        if (part.data.url.trim()) {
+          const url = /^https?:\/\//i.test(part.data.url.trim())
+            ? part.data.url.trim()
+            : `https://${part.data.url.trim()}`
+          cleaned.push({ ...part, data: { url, description: part.data.description.trim() } })
+        }
+      } else if (part.type === 'table') {
+        const headers = part.data.headers.map((h, i) => h.trim() || `Col ${i + 1}`)
+        const rows = part.data.rows.filter((r) => r.some((c) => c.trim()))
+        if (rows.length > 0) {
+          cleaned.push({ ...part, data: { headers, rows } })
+        }
       }
     }
 
-    onSave(cleanTitle, payload)
+    if (cleaned.length === 0) {
+      setError('Please fill in at least one block before saving.')
+      return
+    }
+
+    const fallbackTitle =
+      PART_BUTTONS.find((b) => b.type === cleaned[0].type)?.label ?? 'Entry'
+    onSave(title.trim() || fallbackTitle, cleaned)
     onClose()
   }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-5"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
-          <h2 className="font-bold text-base">{editingBlock ? 'Edit Content Block' : 'Add Content'}</h2>
+          <div>
+            <h2 className="font-bold text-base">
+              {editingBlock ? 'Edit Content Entry' : 'New Content Entry'}
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Combine as many blocks as you need — Note, Formula, Checklist, Image, Link, or Table — and save once.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Scrollable Content Stack */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Block Type Selector (only when creating) */}
-          {!editingBlock && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {BLOCK_TYPES.map((bt) => {
-                const Icon = bt.icon
-                const active = type === bt.id
+          {/* Entry Title */}
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              Entry Title <span className="text-slate-400 font-normal">(optional)</span>
+            </span>
+            <input
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Beam Bending Notes, Project Assembly Steps, Pump Calculations..."
+              className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm font-medium outline-none focus:border-orange-500"
+            />
+          </label>
+
+          {error && (
+            <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+              {error}
+            </div>
+          )}
+
+          {/* Stacked Block Editors */}
+          {parts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-xs text-slate-500">
+              No blocks added yet. Click any command button below to add content.
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {parts.map((part, idx) => {
+                const meta = PART_BUTTONS.find((b) => b.type === part.type)!
+                const Icon = meta.icon
                 return (
-                  <button
-                    key={bt.id}
-                    type="button"
-                    onClick={() => setType(bt.id)}
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                      active
-                        ? 'border-orange-500 bg-orange-50 dark:bg-orange-500/15'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300'
-                    }`}
+                  <div
+                    key={part.id}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-950/40 p-4 space-y-3"
                   >
-                    <div className="flex items-center gap-2">
-                      <Icon className={`w-4 h-4 ${active ? 'text-orange-500' : 'text-slate-400'}`} />
-                      <span className="text-xs font-bold">{bt.label}</span>
+                    {/* Part Header */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className={`inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider font-bold ${meta.badgeClass}`}>
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{meta.label}</span>
+                        <span className="text-slate-400 font-normal">#{idx + 1}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => movePart(idx, -1)}
+                          disabled={idx === 0}
+                          title="Move block up"
+                          className="p-1 rounded-md text-slate-400 hover:text-slate-800 dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => movePart(idx, 1)}
+                          disabled={idx === parts.length - 1}
+                          title="Move block down"
+                          className="p-1 rounded-md text-slate-400 hover:text-slate-800 dark:hover:text-white disabled:opacity-25 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removePart(part.id)}
+                          title="Remove this block"
+                          className="p-1 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5 truncate">{bt.desc}</div>
-                  </button>
+
+                    {/* NOTE */}
+                    {part.type === 'note' && (
+                      <textarea
+                        rows={4}
+                        value={part.data.body}
+                        onChange={(e) =>
+                          updatePart(part.id, () => ({ ...part, data: { body: e.target.value } }))
+                        }
+                        placeholder="Write notes here (start a line with - for bullet points)..."
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-orange-500 resize-y"
+                      />
+                    )}
+
+                    {/* FORMULA */}
+                    {part.type === 'formula' && (
+                      <div className="space-y-2.5">
+                        <input
+                          value={part.data.expression}
+                          onChange={(e) =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: { ...part.data, expression: e.target.value },
+                            }))
+                          }
+                          placeholder="Equation (e.g., σ = M · y / I)"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 font-mono text-sm outline-none focus:border-sky-500"
+                        />
+                        <input
+                          value={part.data.variables}
+                          onChange={(e) =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: { ...part.data, variables: e.target.value },
+                            }))
+                          }
+                          placeholder="Variables & units (optional, e.g., σ in MPa, M in N·m)"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs outline-none focus:border-sky-500"
+                        />
+                      </div>
+                    )}
+
+                    {/* CHECKLIST */}
+                    {part.type === 'checklist' && (
+                      <div className="space-y-2">
+                        {part.data.items.map((item, cIdx) => (
+                          <div key={item.id} className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={item.done}
+                              onChange={() =>
+                                updatePart(part.id, () => ({
+                                  ...part,
+                                  data: {
+                                    items: part.data.items.map((it, i) =>
+                                      i === cIdx ? { ...it, done: !it.done } : it
+                                    ),
+                                  },
+                                }))
+                              }
+                              className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
+                            />
+                            <input
+                              value={item.text}
+                              onChange={(e) =>
+                                updatePart(part.id, () => ({
+                                  ...part,
+                                  data: {
+                                    items: part.data.items.map((it, i) =>
+                                      i === cIdx ? { ...it, text: e.target.value } : it
+                                    ),
+                                  },
+                                }))
+                              }
+                              placeholder={`Step ${cIdx + 1}...`}
+                              className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm outline-none focus:border-emerald-500"
+                            />
+                            {part.data.items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updatePart(part.id, () => ({
+                                    ...part,
+                                    data: { items: part.data.items.filter((_, i) => i !== cIdx) },
+                                  }))
+                                }
+                                className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: {
+                                items: [...part.data.items, { id: createId('chk'), text: '', done: false }],
+                              },
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add item
+                        </button>
+                      </div>
+                    )}
+
+                    {/* IMAGE */}
+                    {part.type === 'image' && (
+                      <div
+                        className="space-y-2.5"
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          const file = e.dataTransfer.files?.[0]
+                          if (file) void handleImageFile(part.id, file)
+                        }}
+                        onPaste={(e) => {
+                          const items = e.clipboardData?.items
+                          if (!items) return
+                          for (const it of items) {
+                            if (it.type.startsWith('image/')) {
+                              const f = it.getAsFile()
+                              if (f) {
+                                e.preventDefault()
+                                void handleImageFile(part.id, f)
+                              }
+                              break
+                            }
+                          }
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold cursor-pointer shrink-0">
+                            <Upload className="w-3.5 h-3.5" />
+                            {uploadingPartId === part.id ? 'Processing...' : 'Upload Image'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0]
+                                if (file) void handleImageFile(part.id, file)
+                                e.target.value = ''
+                              }}
+                            />
+                          </label>
+                          <input
+                            value={part.data.src.startsWith('data:') ? '' : part.data.src}
+                            onChange={(e) =>
+                              updatePart(part.id, () => ({
+                                ...part,
+                                data: { ...part.data, src: e.target.value },
+                              }))
+                            }
+                            placeholder={
+                              part.data.src.startsWith('data:')
+                                ? 'Uploaded image attached (paste URL to replace)'
+                                : 'Or paste image URL (https://...) or Ctrl+V image'
+                            }
+                            className="flex-1 min-w-[200px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono outline-none focus:border-rose-500"
+                          />
+                        </div>
+
+                        {part.data.src ? (
+                          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 overflow-hidden">
+                            <img
+                              src={part.data.src}
+                              alt={part.data.alt || 'Preview'}
+                              className="max-h-56 w-auto mx-auto rounded-lg object-contain"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updatePart(part.id, () => ({
+                                  ...part,
+                                  data: { ...part.data, src: '' },
+                                }))
+                              }
+                              title="Remove image"
+                              className="absolute top-3 right-3 p-1.5 rounded-lg bg-slate-900/75 text-white hover:bg-rose-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-6 text-center text-xs text-slate-400">
+                            Drag &amp; drop an image here, click <strong>Upload Image</strong>, paste with <kbd className="font-mono px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">Ctrl+V</kbd>, or paste a URL
+                          </div>
+                        )}
+
+                        <input
+                          value={part.data.caption}
+                          onChange={(e) =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: { ...part.data, caption: e.target.value },
+                            }))
+                          }
+                          placeholder="Image caption (optional)..."
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs outline-none focus:border-rose-500"
+                        />
+                      </div>
+                    )}
+
+                    {/* LINK */}
+                    {part.type === 'link' && (
+                      <div className="space-y-2">
+                        <input
+                          value={part.data.url}
+                          onChange={(e) =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: { ...part.data, url: e.target.value },
+                            }))
+                          }
+                          placeholder="https://..."
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-mono outline-none focus:border-violet-500"
+                        />
+                        <input
+                          value={part.data.description}
+                          onChange={(e) =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: { ...part.data, description: e.target.value },
+                            }))
+                          }
+                          placeholder="Short description (optional)..."
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs outline-none focus:border-violet-500"
+                        />
+                      </div>
+                    )}
+
+                    {/* TABLE */}
+                    {part.type === 'table' && (
+                      <div className="space-y-2">
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePart(part.id, () => ({
+                                ...part,
+                                data: {
+                                  headers: [...part.data.headers, `Col ${part.data.headers.length + 1}`],
+                                  rows: part.data.rows.map((r) => [...r, '']),
+                                },
+                              }))
+                            }
+                            className="text-[11px] font-semibold text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                          >
+                            + Add Column
+                          </button>
+                        </div>
+                        <div className="overflow-x-auto space-y-1.5 pb-1">
+                          <div className="flex gap-1.5 min-w-max">
+                            {part.data.headers.map((h, cIdx) => (
+                              <div key={cIdx} className="flex items-center gap-1 w-32">
+                                <input
+                                  value={h}
+                                  onChange={(e) =>
+                                    updatePart(part.id, () => ({
+                                      ...part,
+                                      data: {
+                                        ...part.data,
+                                        headers: part.data.headers.map((x, i) =>
+                                          i === cIdx ? e.target.value : x
+                                        ),
+                                      },
+                                    }))
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs font-bold outline-none"
+                                />
+                                {part.data.headers.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updatePart(part.id, () => ({
+                                        ...part,
+                                        data: {
+                                          headers: part.data.headers.filter((_, i) => i !== cIdx),
+                                          rows: part.data.rows.map((r) => r.filter((_, i) => i !== cIdx)),
+                                        },
+                                      }))
+                                    }
+                                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                          {part.data.rows.map((row, rIdx) => (
+                            <div key={rIdx} className="flex items-center gap-1.5 min-w-max">
+                              {row.map((cell, cIdx) => (
+                                <input
+                                  key={cIdx}
+                                  value={cell}
+                                  onChange={(e) =>
+                                    updatePart(part.id, () => ({
+                                      ...part,
+                                      data: {
+                                        ...part.data,
+                                        rows: part.data.rows.map((r, ri) =>
+                                          ri === rIdx
+                                            ? r.map((c, ci) => (ci === cIdx ? e.target.value : c))
+                                            : r
+                                        ),
+                                      },
+                                    }))
+                                  }
+                                  placeholder="—"
+                                  className="w-32 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs outline-none focus:border-cyan-500"
+                                />
+                              ))}
+                              {part.data.rows.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updatePart(part.id, () => ({
+                                      ...part,
+                                      data: {
+                                        ...part.data,
+                                        rows: part.data.rows.filter((_, i) => i !== rIdx),
+                                      },
+                                    }))
+                                  }
+                                  className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePart(part.id, () => ({
+                              ...part,
+                              data: {
+                                ...part.data,
+                                rows: [...part.data.rows, part.data.headers.map(() => '')],
+                              },
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add row
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>
           )}
 
-          {/* Block Title */}
-          <label className="block">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Title</span>
-            <input
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Give this block a clear heading..."
-              className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm outline-none focus:border-orange-500"
-            />
-          </label>
-
-          {/* NOTE FORM */}
-          {type === 'note' && (
-            <label className="block">
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Content</span>
-              <textarea
-                rows={7}
-                value={noteBody}
-                onChange={(e) => setNoteBody(e.target.value)}
-                placeholder="Write anything you want — notes, explanations, bullet points (start lines with - ), code snippets, or reminders..."
-                className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 text-sm leading-relaxed outline-none focus:border-orange-500 resize-y"
-              />
-            </label>
-          )}
-
-          {/* FORMULA FORM */}
-          {type === 'formula' && (
-            <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Equation / Expression <span className="text-rose-500">*</span>
-                </span>
-                <input
-                  required
-                  value={expression}
-                  onChange={(e) => setExpression(e.target.value)}
-                  placeholder="e.g., σ = M · y / I"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-orange-500"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Variables &amp; Units</span>
-                <textarea
-                  rows={2}
-                  value={variables}
-                  onChange={(e) => setVariables(e.target.value)}
-                  placeholder="e.g., σ = bending stress (MPa), M = moment (N·m), I = moment of inertia (m⁴)"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm outline-none focus:border-orange-500 resize-none"
-                />
-              </label>
-            </div>
-          )}
-
-          {/* CHECKLIST FORM */}
-          {type === 'checklist' && (
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 block">Checklist Items</span>
-              {items.map((item, idx) => (
-                <div key={item.id} className="flex items-center gap-2">
-                  <input
-                    value={item.text}
-                    onChange={(e) =>
-                      setItems((prev) =>
-                        prev.map((it, i) => (i === idx ? { ...it, text: e.target.value } : it))
-                      )
-                    }
-                    placeholder={`Step ${idx + 1}...`}
-                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm outline-none focus:border-orange-500"
-                  />
-                  {items.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                      className="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <button
-                type="button"
-                onClick={() => setItems((prev) => [...prev, { id: createId('chk'), text: '', done: false }])}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer pt-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Item
-              </button>
-            </div>
-          )}
-
-          {/* MCQ FORM */}
-          {type === 'mcq' && (
-            <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Question <span className="text-rose-500">*</span>
-                </span>
-                <textarea
-                  required
-                  rows={2}
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="Enter your question..."
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm outline-none focus:border-orange-500 resize-none"
-                />
-              </label>
-
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 block">
-                  Options (select the correct answer)
-                </span>
-                {options.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="correctOption"
-                      checked={correctIndex === idx}
-                      onChange={() => setCorrectIndex(idx)}
-                      className="accent-emerald-600 w-4 h-4 cursor-pointer"
-                      title="Mark as correct"
-                    />
-                    <span className="font-mono text-xs font-bold text-slate-400 w-4">
-                      {String.fromCharCode(65 + idx)}
-                    </span>
-                    <input
-                      value={opt}
-                      onChange={(e) =>
-                        setOptions((prev) => {
-                          const next = [...prev] as [string, string, string, string]
-                          next[idx] = e.target.value
-                          return next
-                        })
-                      }
-                      placeholder={`Option ${String.fromCharCode(65 + idx)}`}
-                      className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-sm outline-none focus:border-orange-500"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  Explanation <span className="text-slate-400 font-normal">(optional)</span>
-                </span>
-                <textarea
-                  rows={2}
-                  value={explanation}
-                  onChange={(e) => setExplanation(e.target.value)}
-                  placeholder="Why is this option correct?"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm outline-none focus:border-orange-500 resize-none"
-                />
-              </label>
-            </div>
-          )}
-
-          {/* LINK FORM */}
-          {type === 'link' && (
-            <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  URL <span className="text-rose-500">*</span>
-                </span>
-                <input
-                  required
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm font-mono outline-none focus:border-orange-500"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Description</span>
-                <textarea
-                  rows={2}
-                  value={linkDesc}
-                  onChange={(e) => setLinkDesc(e.target.value)}
-                  placeholder="What is this resource helpful for?"
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-2 text-sm outline-none focus:border-orange-500 resize-none"
-                />
-              </label>
-            </div>
-          )}
-
-          {/* TABLE FORM */}
-          {type === 'table' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Table Columns &amp; Rows</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHeaders((h) => [...h, `Col ${h.length + 1}`])
-                    setRows((rs) => rs.map((r) => [...r, '']))
-                  }}
-                  className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                >
-                  + Add Column
-                </button>
-              </div>
-              <div className="overflow-x-auto space-y-2 pb-1">
-                <div className="flex gap-2 min-w-max">
-                  {headers.map((h, cIdx) => (
-                    <div key={cIdx} className="flex items-center gap-1 w-36">
-                      <input
-                        value={h}
-                        onChange={(e) =>
-                          setHeaders((prev) => prev.map((x, i) => (i === cIdx ? e.target.value : x)))
-                        }
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-2 py-1 text-xs font-bold outline-none"
-                      />
-                      {headers.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHeaders((prev) => prev.filter((_, i) => i !== cIdx))
-                            setRows((rs) => rs.map((r) => r.filter((_, i) => i !== cIdx)))
-                          }}
-                          className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                          title="Remove column"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                {rows.map((row, rIdx) => (
-                  <div key={rIdx} className="flex items-center gap-2 min-w-max">
-                    {row.map((cell, cIdx) => (
-                      <input
-                        key={cIdx}
-                        value={cell}
-                        onChange={(e) =>
-                          setRows((prev) =>
-                            prev.map((r, ri) =>
-                              ri === rIdx ? r.map((c, ci) => (ci === cIdx ? e.target.value : c)) : r
-                            )
-                          )
-                        }
-                        placeholder="—"
-                        className="w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-1.5 text-xs outline-none focus:border-orange-500"
-                      />
-                    ))}
-                    {rows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setRows((prev) => prev.filter((_, i) => i !== rIdx))}
-                        className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setRows((prev) => [...prev, headers.map(() => '')])}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Row
-              </button>
-            </div>
-          )}
+          <div ref={scrollEndRef} />
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-orange-500 hover:bg-orange-400 text-white shadow-sm cursor-pointer"
-          >
-            {editingBlock ? 'Save Changes' : 'Add to Sub-Section'}
-          </button>
+        {/* Sticky Add-Another-Block Bar */}
+        <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/70 flex flex-wrap items-center gap-1.5 shrink-0">
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+            <Plus className="w-3.5 h-3.5" /> Add block:
+          </span>
+          {PART_BUTTONS.map((btn) => {
+            const Icon = btn.icon
+            return (
+              <button
+                key={btn.type}
+                type="button"
+                onClick={() => appendPart(btn.type)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-orange-400 hover:text-orange-600 dark:hover:text-orange-400 text-xs font-semibold transition cursor-pointer"
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {btn.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Footer Save Bar */}
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+          <span className="text-xs text-slate-400 font-mono">
+            {parts.length} block{parts.length === 1 ? '' : 's'} in this entry
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-orange-500 hover:bg-orange-400 text-white shadow-sm cursor-pointer"
+            >
+              {editingBlock ? 'Save Changes' : 'Save Entry'}
+            </button>
+          </div>
         </div>
       </form>
     </div>

@@ -1,27 +1,54 @@
 import { useEffect, useState } from 'react'
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Cog,
   FolderPlus,
-  Home,
-  Layers,
+  GripVertical,
   Menu,
   Moon,
   Plus,
   Search,
+  SlidersHorizontal,
   Sun,
   X,
 } from 'lucide-react'
 import { BlockEditorModal } from './components/BlockEditorModal'
+import { QuizStudioModal } from './components/QuizStudioModal'
 import { SearchModal } from './components/SearchModal'
 import { SectionDetailView } from './components/SectionDetailView'
 import { SectionModal } from './components/SectionModal'
 import { SubSectionView } from './components/SubSectionView'
+import {
+  DEFAULT_UI_PREFS,
+  UI_ACCENT_HEX,
+  UiCustomizerDrawer,
+  type UiPrefs,
+} from './components/UiCustomizerDrawer'
 import { WorkspaceOverview } from './components/WorkspaceOverview'
-import { useWorkspaceStore } from './store/useWorkspaceStore'
-import type { BlockType, ContentBlock, LearningSection, SubSection } from './types'
+import {
+  deleteVaultFile,
+  listVaultFiles,
+  putVaultFile,
+  type VaultFileRecord,
+} from './store/fileVaultDb'
+import { createId, useWorkspaceStore } from './store/useWorkspaceStore'
+import type { BlockPart, BlockType, ContentBlock, LearningSection, SubSection } from './types'
 import { ACCENT_STYLES, SectionIcon } from './utils/icons'
+
+const UI_PREFS_KEY = 'mechforge_ui_prefs_v1'
+
+function loadUiPrefs(): UiPrefs {
+  try {
+    const raw = localStorage.getItem(UI_PREFS_KEY)
+    if (!raw) return DEFAULT_UI_PREFS
+    return { ...DEFAULT_UI_PREFS, ...(JSON.parse(raw) as Partial<UiPrefs>) }
+  } catch {
+    return DEFAULT_UI_PREFS
+  }
+}
 
 type ModalState =
   | { kind: 'none' }
@@ -34,9 +61,16 @@ export function App() {
   const store = useWorkspaceStore()
   const { sections, workspaceName, theme } = store.state
 
+  const [uiPrefs, setUiPrefs] = useState<UiPrefs>(loadUiPrefs)
+  const [customizerOpen, setCustomizerOpen] = useState(false)
+  const [vaultFiles, setVaultFiles] = useState<VaultFileRecord[]>([])
+  const [quizOpen, setQuizOpen] = useState(false)
+
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null)
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [draggedSecId, setDraggedSecId] = useState<string | null>(null)
+  const [dragOverSecId, setDragOverSecId] = useState<string | null>(null)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [modal, setModal] = useState<ModalState>({ kind: 'none' })
@@ -45,6 +79,29 @@ export function App() {
     type: BlockType
     editing: ContentBlock | null
   }>({ open: false, type: 'note', editing: null })
+
+  // Load IndexedDB Vault files
+  useEffect(() => {
+    void listVaultFiles()
+      .then(setVaultFiles)
+      .catch(() => setVaultFiles([]))
+  }, [])
+
+  // Persist & apply live UI preferences
+  useEffect(() => {
+    try {
+      localStorage.setItem(UI_PREFS_KEY, JSON.stringify(uiPrefs))
+    } catch {
+      // ignore
+    }
+    const root = document.documentElement
+    const hex = UI_ACCENT_HEX[uiPrefs.accent] ?? UI_ACCENT_HEX.orange
+    root.style.setProperty('--ui-accent', hex.primary)
+    root.style.setProperty('--ui-accent-hover', hex.hover)
+    root.setAttribute('data-radius', uiPrefs.radius)
+    root.style.fontSize =
+      uiPrefs.fontScale === 'compact' ? '14.5px' : uiPrefs.fontScale === 'large' ? '17.5px' : '16px'
+  }, [uiPrefs])
 
   // Keyboard shortcut Ctrl+K for search
   useEffect(() => {
@@ -58,6 +115,42 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const handleSaveVaultFile = async (rec: VaultFileRecord) => {
+    await putVaultFile(rec)
+    setVaultFiles(await listVaultFiles())
+  }
+
+  const handleDeleteVaultFile = async (id: string) => {
+    await deleteVaultFile(id)
+    setVaultFiles((prev) => prev.filter((f) => f.id !== id))
+  }
+
+  const handleSendVaultFileToSub = (file: VaultFileRecord, sectionId: string, subId: string) => {
+    const parts: BlockPart[] = []
+    if (file.kind === 'image' && file.dataUrl) {
+      parts.push({
+        id: createId('prt'),
+        type: 'image',
+        data: { src: file.dataUrl, caption: file.extractedText.trim(), alt: file.name },
+      })
+    } else if (file.extractedText.trim()) {
+      parts.push({
+        id: createId('prt'),
+        type: 'note',
+        data: { body: file.extractedText.trim() },
+      })
+    } else {
+      parts.push({
+        id: createId('prt'),
+        type: 'note',
+        data: { body: `Imported file: ${file.name} (no extractable text found — edit this entry to add notes).` },
+      })
+    }
+    const cleanTitle = file.name.replace(/\.[^.]+$/, '')
+    store.addBlock(sectionId, subId, cleanTitle, parts)
+    navigate(sectionId, subId)
+  }
+
   const activeSection = sections.find((s) => s.id === selectedSectionId) ?? null
   const activeSub =
     activeSection?.subSections.find((sub) => sub.id === selectedSubId) ?? null
@@ -65,8 +158,23 @@ export function App() {
   const navigate = (secId: string | null, subId: string | null = null) => {
     setSelectedSectionId(secId)
     setSelectedSubId(subId)
-    if (secId) setExpanded((p) => ({ ...p, [secId]: true }))
+    if (secId) {
+      setExpanded((p) => ({ ...p, [secId]: true }))
+    }
     setMobileOpen(false)
+  }
+
+  const allSubsExpanded = sections.length > 0 && sections.every((s) => !!expanded[s.id])
+  const toggleAllSubSections = () => {
+    if (allSubsExpanded) {
+      setExpanded({})
+    } else {
+      const next: Record<string, boolean> = {}
+      sections.forEach((s) => {
+        next[s.id] = true
+      })
+      setExpanded(next)
+    }
   }
 
   const handleExport = () => {
@@ -74,23 +182,50 @@ export function App() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'learning-hub'}-backup.json`
+    a.download = `${workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'mechforge'}-backup.json`
     a.click()
     URL.revokeObjectURL(url)
   }
 
+  const gearAnimClass =
+    uiPrefs.gearSpeed === 'off'
+      ? ''
+      : uiPrefs.gearSpeed === 'fast'
+        ? 'animate-[spin_4s_linear_infinite]'
+        : uiPrefs.gearSpeed === 'normal'
+          ? 'animate-[spin_9s_linear_infinite]'
+          : 'animate-[spin_16s_linear_infinite]'
+
+  const sidebarWidthClass =
+    uiPrefs.sidebarWidth === 'slim'
+      ? 'w-60'
+      : uiPrefs.sidebarWidth === 'wide'
+        ? 'w-78'
+        : 'w-68'
+
+  const bgPatternClass =
+    uiPrefs.bgPattern === 'dots'
+      ? 'bg-pattern-dots'
+      : uiPrefs.bgPattern === 'clean'
+        ? 'bg-pattern-clean'
+        : 'bg-pattern-grid'
+
   const sidebarContent = (
     <div className="flex flex-col h-full bg-[#0f172a] text-slate-200 select-none">
-      {/* Brand */}
+      {/* Brand Header (click to go home) */}
       <div className="flex items-center justify-between px-4 py-4 border-b border-slate-800/80">
         <button
           onClick={() => navigate(null, null)}
-          className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
+          title="Go to Home"
+          className="flex items-center gap-2.5 text-left cursor-pointer min-w-0 group"
         >
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center shrink-0">
-            <Layers className="w-4 h-4 text-white" />
+          <div
+            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-md"
+            style={{ backgroundColor: 'var(--ui-accent)' }}
+          >
+            <Cog className={`w-5 h-5 text-white ${gearAnimClass}`} />
           </div>
-          <span className="font-bold text-sm tracking-tight text-white truncate">
+          <span className="font-bold text-sm tracking-tight text-white group-hover:text-orange-200 transition truncate">
             {workspaceName}
           </span>
         </button>
@@ -123,29 +258,32 @@ export function App() {
             setModal({ kind: 'create-section' })
             setMobileOpen(false)
           }}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold transition cursor-pointer"
+          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg ui-btn-accent text-xs font-semibold transition cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" /> Add Section
         </button>
       </div>
 
-      {/* Navigation Tree */}
+      {/* Always-visible Sections Tree with Collapse All Sub-Sections button */}
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4 space-y-1">
-        <button
-          onClick={() => navigate(null, null)}
-          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
-            !selectedSectionId
-              ? 'bg-orange-500/15 text-orange-300 border border-orange-500/25'
-              : 'text-slate-300 hover:bg-slate-800/70 border border-transparent'
-          }`}
-        >
-          <Home className={`w-4 h-4 ${!selectedSectionId ? 'text-orange-400' : 'text-slate-400'}`} />
-          <span>Overview</span>
-        </button>
-
         {sections.length > 0 && (
-          <div className="pt-2 pb-1 px-3 text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Your Sections ({sections.length})
+          <div className="flex items-center justify-between px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-widest text-slate-500">
+            <span>Your Sections ({sections.length})</span>
+            <button
+              onClick={toggleAllSubSections}
+              title={allSubsExpanded ? 'Collapse all sub-sections' : 'Expand all sub-sections'}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold normal-case tracking-normal text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            >
+              {allSubsExpanded ? (
+                <>
+                  <ChevronsDownUp className="w-3 h-3" /> Collapse
+                </>
+              ) : (
+                <>
+                  <ChevronsUpDown className="w-3 h-3" /> Expand
+                </>
+              )}
+            </button>
           </div>
         )}
 
@@ -153,9 +291,42 @@ export function App() {
           const isSecSelected = selectedSectionId === sec.id
           const isOpen = !!expanded[sec.id]
           const st = ACCENT_STYLES[sec.accent]
+          const isDragging = draggedSecId === sec.id
+          const isDragOver = dragOverSecId === sec.id && draggedSecId !== sec.id
 
           return (
-            <div key={sec.id}>
+            <div
+              key={sec.id}
+              draggable
+              onDragStart={(e) => {
+                setDraggedSecId(sec.id)
+                e.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragOver={(e) => {
+                e.preventDefault()
+                if (draggedSecId && draggedSecId !== sec.id) {
+                  setDragOverSecId(sec.id)
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverSecId === sec.id) setDragOverSecId(null)
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                if (draggedSecId && draggedSecId !== sec.id) {
+                  store.reorderSection(draggedSecId, sec.id)
+                }
+                setDraggedSecId(null)
+                setDragOverSecId(null)
+              }}
+              onDragEnd={() => {
+                setDraggedSecId(null)
+                setDragOverSecId(null)
+              }}
+              className={`rounded-lg transition ${isDragging ? 'opacity-40' : ''} ${
+                isDragOver ? 'ring-2 ring-[var(--ui-accent)]' : ''
+              }`}
+            >
               <div
                 className={`flex items-center rounded-lg border transition ${
                   isSecSelected && !selectedSubId
@@ -163,10 +334,16 @@ export function App() {
                     : 'border-transparent text-slate-300 hover:bg-slate-800/60'
                 }`}
               >
+                <span
+                  title="Drag to reorder"
+                  className="pl-1.5 pr-0.5 py-2 text-slate-600 hover:text-slate-300 cursor-grab active:cursor-grabbing shrink-0"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </span>
                 <button
                   onClick={() => setExpanded((p) => ({ ...p, [sec.id]: !p[sec.id] }))}
-                  className="p-2 text-slate-500 hover:text-slate-300 cursor-pointer shrink-0"
-                  title={isOpen ? 'Collapse' : 'Expand'}
+                  className="p-1 text-slate-500 hover:text-slate-300 cursor-pointer shrink-0"
+                  title={isOpen ? 'Collapse sub-sections' : 'Expand sub-sections'}
                 >
                   {isOpen ? (
                     <ChevronDown className="w-3.5 h-3.5" />
@@ -181,33 +358,37 @@ export function App() {
                   <SectionIcon name={sec.icon} className={`w-4 h-4 shrink-0 ${st.badgeText}`} />
                   <span className="truncate">{sec.name}</span>
                 </button>
+
                 <button
                   onClick={() => {
                     setModal({ kind: 'create-sub', sectionId: sec.id, sectionName: sec.name })
                     setMobileOpen(false)
                   }}
                   title={`Add sub-section to ${sec.name}`}
-                  className="p-1.5 mr-1 rounded-md text-slate-500 hover:text-orange-400 hover:bg-slate-700/60 cursor-pointer shrink-0"
+                  className="p-1.5 mr-1 rounded-md text-slate-500 hover:text-[var(--ui-accent)] hover:bg-slate-700/60 cursor-pointer shrink-0"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               {isOpen && (
-                <div className="mt-0.5 ml-5 pl-3 border-l border-slate-800 space-y-0.5 pb-1">
+                <div className="mt-0.5 ml-6 pl-3 border-l border-slate-800 space-y-0.5 pb-1">
                   {sec.subSections.map((sub) => {
                     const subActive = selectedSectionId === sec.id && selectedSubId === sub.id
                     return (
                       <button
                         key={sub.id}
                         onClick={() => navigate(sec.id, sub.id)}
-                        className={`w-full flex items-center gap-1.5 text-left px-2.5 py-1.5 rounded-md text-xs transition cursor-pointer ${
+                        className={`w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded-md text-xs transition cursor-pointer ${
                           subActive
                             ? 'bg-slate-800 text-white font-semibold'
                             : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
                         }`}
                       >
-                        {sub.completed && <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />}
+                        <SectionIcon
+                          name={sub.icon ?? 'file'}
+                          className={`w-3.5 h-3.5 shrink-0 ${subActive ? st.badgeText : 'text-slate-500'}`}
+                        />
                         <span className="truncate flex-1">{sub.name}</span>
                         <span className="font-mono text-[10px] opacity-50">{sub.blocks.length}</span>
                       </button>
@@ -218,7 +399,7 @@ export function App() {
                       setModal({ kind: 'create-sub', sectionId: sec.id, sectionName: sec.name })
                       setMobileOpen(false)
                     }}
-                    className="w-full flex items-center gap-1.5 text-left px-2.5 py-1 rounded-md text-[11px] text-slate-500 hover:text-orange-400 transition cursor-pointer"
+                    className="w-full flex items-center gap-1.5 text-left px-2.5 py-1 rounded-md text-[11px] text-slate-500 hover:text-[var(--ui-accent)] transition cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> New sub-section
                   </button>
@@ -234,7 +415,7 @@ export function App() {
   return (
     <div className="flex h-screen overflow-hidden">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-800">
+      <aside className={`hidden lg:block ${sidebarWidthClass} shrink-0 border-r border-slate-800 transition-all duration-200`}>
         {sidebarContent}
       </aside>
 
@@ -265,9 +446,10 @@ export function App() {
             </button>
             <button
               onClick={() => navigate(null, null)}
-              className="text-slate-400 hover:text-slate-800 dark:hover:text-white truncate cursor-pointer"
+              className="flex items-center gap-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-white truncate cursor-pointer"
             >
-              {workspaceName}
+              <Cog className={`w-4 h-4 ui-text-accent shrink-0 ${gearAnimClass}`} />
+              <span className="truncate">{workspaceName}</span>
             </button>
             {activeSection && (
               <>
@@ -285,9 +467,7 @@ export function App() {
             {activeSub && (
               <>
                 <span className="text-slate-300 dark:text-slate-600">/</span>
-                <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
-                  {activeSub.name}
-                </span>
+                <span className="font-semibold ui-text-accent truncate">{activeSub.name}</span>
               </>
             )}
           </div>
@@ -300,6 +480,14 @@ export function App() {
               <Search className="w-4 h-4" />
             </button>
             <button
+              onClick={() => setCustomizerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-200 cursor-pointer"
+              title="Customize UI"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 ui-text-accent" />
+              <span className="hidden sm:inline">Customize UI</span>
+            </button>
+            <button
               onClick={store.toggleTheme}
               className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
               title="Toggle theme"
@@ -310,12 +498,29 @@ export function App() {
         </header>
 
         {/* Scrollable Canvas */}
-        <main className="flex-1 overflow-y-auto blueprint-grid">
-          <div className="max-w-5xl mx-auto px-4 lg:px-8 py-6 lg:py-8">
+        <main className={`flex-1 overflow-y-auto ${bgPatternClass}`}>
+          <div className="w-full px-4 sm:px-6 lg:px-7 py-5 lg:py-6">
+            {store.storageWarning && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <span>{store.storageWarning}</span>
+                <button
+                  onClick={store.dismissStorageWarning}
+                  className="p-1 hover:bg-amber-200/50 dark:hover:bg-amber-500/20 rounded-md cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {!activeSection ? (
               <WorkspaceOverview
                 workspaceName={workspaceName}
                 sections={sections}
+                vaultFiles={vaultFiles}
+                onSaveVaultFile={handleSaveVaultFile}
+                onDeleteVaultFile={handleDeleteVaultFile}
+                onSendVaultFile={handleSendVaultFileToSub}
+                onOpenQuiz={() => setQuizOpen(true)}
                 onRenameWorkspace={store.setWorkspaceName}
                 onCreateSection={() => setModal({ kind: 'create-section' })}
                 onOpenSection={(id) => navigate(id, null)}
@@ -329,22 +534,14 @@ export function App() {
                   store.deleteSection(id)
                   if (selectedSectionId === id) navigate(null, null)
                 }}
+                onMoveSection={store.moveSection}
                 onExport={handleExport}
                 onImport={store.importJson}
-                onResetAll={() => {
-                  store.resetAll()
-                  navigate(null, null)
-                }}
               />
             ) : activeSub ? (
               <SubSectionView
                 section={activeSection}
                 subSection={activeSub}
-                onToggleComplete={() =>
-                  store.updateSubSection(activeSection.id, activeSub.id, {
-                    completed: !activeSub.completed,
-                  })
-                }
                 onEditSubSection={() =>
                   setModal({ kind: 'edit-sub', sectionId: activeSection.id, sub: activeSub })
                 }
@@ -353,11 +550,13 @@ export function App() {
                   navigate(activeSection.id, null)
                 }}
                 onAddBlock={(type) => setBlockModal({ open: true, type, editing: null })}
-                onEditBlock={(block) => setBlockModal({ open: true, type: block.type, editing: block })}
+                onEditBlock={(block) =>
+                  setBlockModal({ open: true, type: block.parts[0]?.type ?? 'note', editing: block })
+                }
                 onDeleteBlock={(blockId) => store.deleteBlock(activeSection.id, activeSub.id, blockId)}
                 onMoveBlock={(blockId, dir) => store.moveBlock(activeSection.id, activeSub.id, blockId, dir)}
-                onToggleChecklistItem={(blockId, itemId) =>
-                  store.toggleChecklistItem(activeSection.id, activeSub.id, blockId, itemId)
+                onToggleChecklistItem={(blockId, partId, itemId) =>
+                  store.toggleChecklistItem(activeSection.id, activeSub.id, blockId, partId, itemId)
                 }
               />
             ) : (
@@ -383,7 +582,7 @@ export function App() {
         </main>
       </div>
 
-      {/* Create / Edit Section or Sub-Section Modal */}
+      {/* Modals & Drawers */}
       <SectionModal
         open={modal.kind !== 'none'}
         mode={modal.kind === 'none' ? 'create-section' : modal.kind}
@@ -401,7 +600,15 @@ export function App() {
               ? modal.sub.description
               : ''
         }
-        initialIcon={modal.kind === 'edit-section' ? modal.section.icon : 'book'}
+        initialIcon={
+          modal.kind === 'edit-section'
+            ? modal.section.icon
+            : modal.kind === 'edit-sub'
+              ? modal.sub.icon ?? 'file'
+              : modal.kind === 'create-sub'
+                ? 'file'
+                : 'cog'
+        }
         initialAccent={modal.kind === 'edit-section' ? modal.section.accent : 'orange'}
         parentSectionName={modal.kind === 'create-sub' ? modal.sectionName : undefined}
         onClose={() => setModal({ kind: 'none' })}
@@ -415,39 +622,56 @@ export function App() {
             const created = store.addSubSection(modal.sectionId, {
               name: data.name,
               description: data.description,
+              icon: data.icon,
             })
             navigate(modal.sectionId, created.id)
           } else if (modal.kind === 'edit-sub') {
             store.updateSubSection(modal.sectionId, modal.sub.id, {
               name: data.name,
               description: data.description,
+              icon: data.icon,
             })
           }
         }}
       />
 
-      {/* Add / Edit Content Block Modal */}
       <BlockEditorModal
         open={blockModal.open}
         initialType={blockModal.type}
         editingBlock={blockModal.editing}
         onClose={() => setBlockModal((m) => ({ ...m, open: false, editing: null }))}
-        onSave={(title, payload) => {
+        onSave={(title, parts) => {
           if (!activeSection || !activeSub) return
           if (blockModal.editing) {
-            store.updateBlock(activeSection.id, activeSub.id, blockModal.editing.id, title, payload)
+            store.updateBlock(activeSection.id, activeSub.id, blockModal.editing.id, title, parts)
           } else {
-            store.addBlock(activeSection.id, activeSub.id, title, payload)
+            store.addBlock(activeSection.id, activeSub.id, title, parts)
           }
         }}
       />
 
-      {/* Global Search */}
       <SearchModal
         open={searchOpen}
         sections={sections}
         onClose={() => setSearchOpen(false)}
         onNavigate={(secId, subId) => navigate(secId, subId)}
+      />
+
+      <QuizStudioModal
+        open={quizOpen}
+        files={vaultFiles}
+        sections={sections}
+        onClose={() => setQuizOpen(false)}
+      />
+
+      <UiCustomizerDrawer
+        open={customizerOpen}
+        theme={theme}
+        prefs={uiPrefs}
+        onToggleTheme={store.toggleTheme}
+        onChangePrefs={(patch) => setUiPrefs((p) => ({ ...p, ...patch }))}
+        onResetPrefs={() => setUiPrefs(DEFAULT_UI_PREFS)}
+        onClose={() => setCustomizerOpen(false)}
       />
     </div>
   )

@@ -1,18 +1,78 @@
-export type BlockType = 'note' | 'formula' | 'checklist' | 'mcq' | 'link' | 'table'
+export type BlockType = 'note' | 'formula' | 'checklist' | 'image' | 'link' | 'table'
 
 export type SectionIconKey =
+  | 'cog'
+  | 'settings'
+  | 'wrench'
+  | 'hammer'
+  | 'bolt'
+  | 'nut'
+  | 'gauge'
+  | 'thermometer'
+  | 'flame'
+  | 'flame-kindling'
+  | 'wind'
+  | 'waves'
+  | 'droplets'
+  | 'fan'
+  | 'factory'
+  | 'workflow'
+  | 'scissors'
+  | 'drafting-compass'
+  | 'ruler'
+  | 'compass'
+  | 'target'
+  | 'crosshair'
+  | 'square-dashed'
+  | 'frame'
+  | 'move-horizontal'
+  | 'git-compare'
+  | 'scan-line'
+  | 'sheet'
+  | 'fold-vertical'
+  | 'layers3'
+  | 'box'
+  | 'cylinder'
+  | 'hexagon'
+  | 'layers'
+  | 'sliders'
+  | 'sliders-vertical'
+  | 'git-branch'
+  | 'pipette'
+  | 'hard-hat'
+  | 'construction'
+  | 'paint-bucket'
+  | 'spray-can'
+  | 'palette'
+  | 'gem'
+  | 'sparkles'
+  | 'sparkle'
+  | 'brush'
+  | 'car'
+  | 'plane'
+  | 'rocket'
+  | 'magnet'
+  | 'zap'
+  | 'plug-zap'
+  | 'battery'
+  | 'battery-full'
+  | 'battery-charging'
+  | 'circuit'
+  | 'cpu'
+  | 'atom'
+  | 'scale'
+  | 'shield'
+  | 'activity'
+  | 'messages'
+  | 'question'
+  | 'briefcase'
+  | 'user-check'
+  | 'code'
   | 'book'
   | 'folder'
-  | 'wrench'
-  | 'activity'
   | 'list'
   | 'calendar'
-  | 'cog'
-  | 'flame'
-  | 'code'
-  | 'layers'
-  | 'cpu'
-  | 'compass'
+  | 'file'
 
 export type AccentKey =
   | 'orange'
@@ -43,11 +103,10 @@ export interface ChecklistBlockData {
   items: ChecklistItem[]
 }
 
-export interface McqBlockData {
-  question: string
-  options: [string, string, string, string]
-  correctIndex: number
-  explanation: string
+export interface ImageBlockData {
+  src: string // data URL (compressed) or external https:// URL
+  caption: string
+  alt: string
 }
 
 export interface LinkBlockData {
@@ -64,21 +123,27 @@ export type BlockPayload =
   | { type: 'note'; data: NoteBlockData }
   | { type: 'formula'; data: FormulaBlockData }
   | { type: 'checklist'; data: ChecklistBlockData }
-  | { type: 'mcq'; data: McqBlockData }
+  | { type: 'image'; data: ImageBlockData }
   | { type: 'link'; data: LinkBlockData }
   | { type: 'table'; data: TableBlockData }
 
-export type ContentBlock = {
+export type BlockPart = {
+  id: string
+} & BlockPayload
+
+export interface ContentBlock {
   id: string
   title: string
+  parts: BlockPart[]
   createdAt: string
   updatedAt: string
-} & BlockPayload
+}
 
 export interface SubSection {
   id: string
   name: string
   description: string
+  icon?: SectionIconKey
   completed: boolean
   blocks: ContentBlock[]
   createdAt: string

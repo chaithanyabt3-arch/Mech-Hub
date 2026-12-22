@@ -7,6 +7,12 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+:root {
+  --ui-accent: #f97316;
+  --ui-accent-hover: #fb923c;
+  --ui-radius-card: 16px;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -19,22 +25,65 @@
   }
 }
 
-.blueprint-grid {
+/* Global accent helper classes */
+.ui-btn-accent {
+  background-color: var(--ui-accent);
+  color: #fff;
+}
+.ui-btn-accent:hover {
+  background-color: var(--ui-accent-hover);
+}
+.ui-text-accent {
+  color: var(--ui-accent);
+}
+.ui-border-accent {
+  border-color: var(--ui-accent);
+}
+
+/* Background patterns selectable in Customize UI */
+.bg-pattern-grid {
   background-image:
     linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
   background-size: 24px 24px;
 }
-
-.dark .blueprint-grid {
+.dark .bg-pattern-grid {
   background-image:
     linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
+.bg-pattern-dots {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.1) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.dark .bg-pattern-dots {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.bg-pattern-clean {
+  background-image: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Corner roundness presets */
+html[data-radius="sharp"] .rounded-2xl,
+html[data-radius="sharp"] .rounded-3xl {
+  border-radius: 6px !important;
+}
+html[data-radius="sharp"] .rounded-xl {
+  border-radius: 4px !important;
+}
+html[data-radius="rounded"] .rounded-2xl {
+  border-radius: 22px !important;
+}
+html[data-radius="rounded"] .rounded-xl {
+  border-radius: 16px !important;
 }
 
 /* Crisp custom scrollbars */

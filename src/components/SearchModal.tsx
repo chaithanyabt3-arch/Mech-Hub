@@ -47,24 +47,28 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
         out.push({
           id: `sub-${sub.id}`,
           title: sub.name,
-          subtitle: `${sec.name} · ${sub.blocks.length} item(s)`,
+          subtitle: `${sec.name} · ${sub.blocks.length} entry(ies)`,
           sectionId: sec.id,
           subId: sub.id,
           kind: 'Sub-Section',
+          icon: sub.icon ?? 'file',
         })
         for (const blk of sub.blocks) {
-          let snippet = `${sec.name} / ${sub.name}`
-          if (blk.type === 'note' && blk.data.body) snippet = blk.data.body
-          if (blk.type === 'formula') snippet = blk.data.expression
-          if (blk.type === 'mcq') snippet = blk.data.question
-          if (blk.type === 'link') snippet = blk.data.url
+          const textBits: string[] = []
+          for (const p of blk.parts) {
+            if (p.type === 'note' && p.data.body) textBits.push(p.data.body)
+            if (p.type === 'formula' && p.data.expression) textBits.push(p.data.expression)
+            if (p.type === 'image' && p.data.caption) textBits.push(p.data.caption)
+            if (p.type === 'link' && p.data.url) textBits.push(p.data.url)
+            if (p.type === 'checklist') textBits.push(p.data.items.map((i) => i.text).join(' '))
+          }
           out.push({
             id: `blk-${blk.id}`,
             title: blk.title,
-            subtitle: snippet,
+            subtitle: textBits.join(' · ') || `${sec.name} / ${sub.name}`,
             sectionId: sec.id,
             subId: sub.id,
-            kind: blk.type.toUpperCase(),
+            kind: blk.parts.length > 1 ? `${blk.parts.length} BLOCKS` : blk.parts[0]?.type.toUpperCase() ?? 'ENTRY',
           })
         }
       }
@@ -109,7 +113,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
                 onClose()
               }
             }}
-            placeholder="Search your sections, sub-sections, notes, formulas, MCQs..."
+            placeholder="Search your sections, sub-sections, notes, formulas, images..."
             className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
           />
           <button

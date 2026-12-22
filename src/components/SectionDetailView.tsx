@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
-  CheckCircle2,
   FolderPlus,
   Pencil,
   Trash2,
@@ -89,7 +88,7 @@ export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
           <FolderPlus className="w-9 h-9 text-slate-400 mx-auto mb-3" />
           <h2 className="font-bold text-base">No sub-sections inside &ldquo;{section.name}&rdquo; yet</h2>
           <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-            Create sub-sections to break this topic into smaller modules, then add notes, formulas, checklists, MCQs, links, or tables.
+            Create sub-sections to break this topic into smaller modules, then combine notes, formulas, checklists, images, links, or tables.
           </p>
           <button
             onClick={onAddSubSection}
@@ -99,7 +98,7 @@ export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]">
           {section.subSections.map((sub, idx) => (
             <div
               key={sub.id}
@@ -111,8 +110,10 @@ export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
                     onClick={() => onOpenSubSection(sub.id)}
                     className="text-left group cursor-pointer flex-1 min-w-0"
                   >
-                    <div className="flex items-center gap-2">
-                      {sub.completed && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
+                    <div className="flex items-center gap-2.5">
+                      <div className={`p-2 rounded-xl ${st.badgeBg} ${st.badgeText} shrink-0`}>
+                        <SectionIcon name={sub.icon ?? 'file'} className="w-4 h-4" />
+                      </div>
                       <h3 className="font-bold text-base group-hover:text-orange-600 dark:group-hover:text-orange-400 truncate">
                         {sub.name}
                       </h3>
