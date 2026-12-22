@@ -9,6 +9,8 @@ export interface VaultFileRecord {
   uploadedAt: string
   extractedText: string
   dataUrl?: string // Used for preview/download (images & PDFs)
+  sectionId?: string // Owning section (undefined = legacy unassigned)
+  subSectionId?: string // Optional owning sub-section
 }
 
 const DB_NAME = 'mechforge_vault_v1'

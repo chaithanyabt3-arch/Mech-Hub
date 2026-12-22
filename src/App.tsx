@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { BlockEditorModal } from './components/BlockEditorModal'
+import { ConfirmModal } from './components/ConfirmModal'
 import { QuizStudioModal } from './components/QuizStudioModal'
 import { SearchModal } from './components/SearchModal'
 import { SectionDetailView } from './components/SectionDetailView'
@@ -34,8 +35,8 @@ import {
   putVaultFile,
   type VaultFileRecord,
 } from './store/fileVaultDb'
-import { createId, useWorkspaceStore } from './store/useWorkspaceStore'
-import type { BlockPart, BlockType, ContentBlock, LearningSection, SubSection } from './types'
+import { useWorkspaceStore } from './store/useWorkspaceStore'
+import type { BlockType, ContentBlock, LearningSection, SubSection } from './types'
 import { ACCENT_STYLES, SectionIcon } from './utils/icons'
 
 const UI_PREFS_KEY = 'mechforge_ui_prefs_v1'
@@ -79,6 +80,15 @@ export function App() {
     type: BlockType
     editing: ContentBlock | null
   }>({ open: false, type: 'note', editing: null })
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    message: string
+    onConfirm: () => void
+  } | null>(null)
+
+  const askConfirm = (title: string, message: string, onConfirm: () => void) => {
+    setConfirmState({ title, message, onConfirm })
+  }
 
   // Load IndexedDB Vault files
   useEffect(() => {
@@ -125,30 +135,19 @@ export function App() {
     setVaultFiles((prev) => prev.filter((f) => f.id !== id))
   }
 
-  const handleSendVaultFileToSub = (file: VaultFileRecord, sectionId: string, subId: string) => {
-    const parts: BlockPart[] = []
-    if (file.kind === 'image' && file.dataUrl) {
-      parts.push({
-        id: createId('prt'),
-        type: 'image',
-        data: { src: file.dataUrl, caption: file.extractedText.trim(), alt: file.name },
-      })
-    } else if (file.extractedText.trim()) {
-      parts.push({
-        id: createId('prt'),
-        type: 'note',
-        data: { body: file.extractedText.trim() },
-      })
-    } else {
-      parts.push({
-        id: createId('prt'),
-        type: 'note',
-        data: { body: `Imported file: ${file.name} (no extractable text found — edit this entry to add notes).` },
-      })
+  const handleSendVaultFileToSub = async (
+    file: VaultFileRecord,
+    sectionId: string,
+    subId?: string
+  ) => {
+    const updated: VaultFileRecord = {
+      ...file,
+      sectionId,
+      subSectionId: subId || undefined,
     }
-    const cleanTitle = file.name.replace(/\.[^.]+$/, '')
-    store.addBlock(sectionId, subId, cleanTitle, parts)
-    navigate(sectionId, subId)
+    await putVaultFile(updated)
+    setVaultFiles(await listVaultFiles())
+    navigate(sectionId, subId || null)
   }
 
   const activeSection = sections.find((s) => s.id === selectedSectionId) ?? null
@@ -237,8 +236,8 @@ export function App() {
         </button>
       </div>
 
-      {/* Search + New Section */}
-      <div className="p-3 space-y-2">
+      {/* Search */}
+      <div className="p-3">
         <button
           onClick={() => {
             setSearchOpen(true)
@@ -251,16 +250,6 @@ export function App() {
           <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">
             Ctrl K
           </kbd>
-        </button>
-
-        <button
-          onClick={() => {
-            setModal({ kind: 'create-section' })
-            setMobileOpen(false)
-          }}
-          className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg ui-btn-accent text-xs font-semibold transition cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" /> Add Section
         </button>
       </div>
 
@@ -517,22 +506,22 @@ export function App() {
                 workspaceName={workspaceName}
                 sections={sections}
                 vaultFiles={vaultFiles}
-                onSaveVaultFile={handleSaveVaultFile}
-                onDeleteVaultFile={handleDeleteVaultFile}
-                onSendVaultFile={handleSendVaultFileToSub}
                 onOpenQuiz={() => setQuizOpen(true)}
                 onRenameWorkspace={store.setWorkspaceName}
                 onCreateSection={() => setModal({ kind: 'create-section' })}
                 onOpenSection={(id) => navigate(id, null)}
                 onOpenSubSection={(secId, subId) => navigate(secId, subId)}
-                onAddSubSection={(secId) => {
-                  const s = sections.find((x) => x.id === secId)
-                  if (s) setModal({ kind: 'create-sub', sectionId: s.id, sectionName: s.name })
-                }}
                 onEditSection={(sec) => setModal({ kind: 'edit-section', section: sec })}
                 onDeleteSection={(id) => {
-                  store.deleteSection(id)
-                  if (selectedSectionId === id) navigate(null, null)
+                  const target = sections.find((s) => s.id === id)
+                  askConfirm(
+                    'Delete Section?',
+                    `Are you sure you want to delete "${target?.name ?? 'this section'}" and all its sub-sections and content entries? This cannot be undone.`,
+                    () => {
+                      store.deleteSection(id)
+                      if (selectedSectionId === id) navigate(null, null)
+                    }
+                  )
                 }}
                 onMoveSection={store.moveSection}
                 onExport={handleExport}
@@ -542,18 +531,46 @@ export function App() {
               <SubSectionView
                 section={activeSection}
                 subSection={activeSub}
+                allSections={sections}
+                vaultFiles={vaultFiles.filter(
+                  (f) => f.sectionId === activeSection.id && f.subSectionId === activeSub.id
+                )}
+                onSaveVaultFile={handleSaveVaultFile}
+                onDeleteVaultFile={async (id) => {
+                  const f = vaultFiles.find((x) => x.id === id)
+                  askConfirm(
+                    'Delete File?',
+                    `Remove "${f?.name ?? 'this file'}" from the Files Vault? This cannot be undone.`,
+                    () => void handleDeleteVaultFile(id)
+                  )
+                }}
+                onSendVaultFile={handleSendVaultFileToSub}
+                onOpenQuiz={() => setQuizOpen(true)}
                 onEditSubSection={() =>
                   setModal({ kind: 'edit-sub', sectionId: activeSection.id, sub: activeSub })
                 }
-                onDeleteSubSection={() => {
-                  store.deleteSubSection(activeSection.id, activeSub.id)
-                  navigate(activeSection.id, null)
-                }}
+                onDeleteSubSection={() =>
+                  askConfirm(
+                    'Delete Sub-Section?',
+                    `Delete "${activeSub.name}" and all ${activeSub.blocks.length} content entry(ies) inside it? This cannot be undone.`,
+                    () => {
+                      store.deleteSubSection(activeSection.id, activeSub.id)
+                      navigate(activeSection.id, null)
+                    }
+                  )
+                }
                 onAddBlock={(type) => setBlockModal({ open: true, type, editing: null })}
                 onEditBlock={(block) =>
                   setBlockModal({ open: true, type: block.parts[0]?.type ?? 'note', editing: block })
                 }
-                onDeleteBlock={(blockId) => store.deleteBlock(activeSection.id, activeSub.id, blockId)}
+                onDeleteBlock={(blockId) => {
+                  const blk = activeSub.blocks.find((b) => b.id === blockId)
+                  askConfirm(
+                    'Delete Entry?',
+                    `Delete "${blk?.title ?? 'this entry'}"? This cannot be undone.`,
+                    () => store.deleteBlock(activeSection.id, activeSub.id, blockId)
+                  )
+                }}
                 onMoveBlock={(blockId, dir) => store.moveBlock(activeSection.id, activeSub.id, blockId, dir)}
                 onToggleChecklistItem={(blockId, partId, itemId) =>
                   store.toggleChecklistItem(activeSection.id, activeSub.id, blockId, partId, itemId)
@@ -562,11 +579,32 @@ export function App() {
             ) : (
               <SectionDetailView
                 section={activeSection}
-                onEditSection={() => setModal({ kind: 'edit-section', section: activeSection })}
-                onDeleteSection={() => {
-                  store.deleteSection(activeSection.id)
-                  navigate(null, null)
+                allSections={sections}
+                vaultFiles={vaultFiles.filter(
+                  (f) => (f.sectionId === activeSection.id && !f.subSectionId) || !f.sectionId
+                )}
+                onSaveVaultFile={handleSaveVaultFile}
+                onDeleteVaultFile={async (id) => {
+                  const f = vaultFiles.find((x) => x.id === id)
+                  askConfirm(
+                    'Delete File?',
+                    `Remove "${f?.name ?? 'this file'}" from the Files Vault? This cannot be undone.`,
+                    () => void handleDeleteVaultFile(id)
+                  )
                 }}
+                onSendVaultFile={handleSendVaultFileToSub}
+                onOpenQuiz={() => setQuizOpen(true)}
+                onEditSection={() => setModal({ kind: 'edit-section', section: activeSection })}
+                onDeleteSection={() =>
+                  askConfirm(
+                    'Delete Section?',
+                    `Are you sure you want to delete "${activeSection.name}" and all its sub-sections and content entries? This cannot be undone.`,
+                    () => {
+                      store.deleteSection(activeSection.id)
+                      navigate(null, null)
+                    }
+                  )
+                }
                 onAddSubSection={() =>
                   setModal({ kind: 'create-sub', sectionId: activeSection.id, sectionName: activeSection.name })
                 }
@@ -574,7 +612,14 @@ export function App() {
                 onEditSubSection={(sub) =>
                   setModal({ kind: 'edit-sub', sectionId: activeSection.id, sub })
                 }
-                onDeleteSubSection={(subId) => store.deleteSubSection(activeSection.id, subId)}
+                onDeleteSubSection={(subId) => {
+                  const sub = activeSection.subSections.find((s) => s.id === subId)
+                  askConfirm(
+                    'Delete Sub-Section?',
+                    `Delete "${sub?.name ?? 'this sub-section'}" and all its content entries? This cannot be undone.`,
+                    () => store.deleteSubSection(activeSection.id, subId)
+                  )
+                }}
                 onMoveSubSection={(subId, dir) => store.moveSubSection(activeSection.id, subId, dir)}
               />
             )}
@@ -653,6 +698,7 @@ export function App() {
       <SearchModal
         open={searchOpen}
         sections={sections}
+        vaultFiles={vaultFiles}
         onClose={() => setSearchOpen(false)}
         onNavigate={(secId, subId) => navigate(secId, subId)}
       />
@@ -672,6 +718,17 @@ export function App() {
         onChangePrefs={(patch) => setUiPrefs((p) => ({ ...p, ...patch }))}
         onResetPrefs={() => setUiPrefs(DEFAULT_UI_PREFS)}
         onClose={() => setCustomizerOpen(false)}
+      />
+
+      <ConfirmModal
+        open={!!confirmState}
+        title={confirmState?.title ?? 'Confirm Delete'}
+        message={confirmState?.message ?? 'Are you sure you want to delete this item?'}
+        onConfirm={() => {
+          confirmState?.onConfirm()
+          setConfirmState(null)
+        }}
+        onCancel={() => setConfirmState(null)}
       />
     </div>
   )

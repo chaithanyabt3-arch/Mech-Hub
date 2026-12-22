@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, FileText, Folder, Search, X } from 'lucide-react'
+import { ArrowRight, FileImage, FileSpreadsheet, FileText, Folder, Search, X } from 'lucide-react'
+import { formatFileSize, type VaultFileRecord } from '../store/fileVaultDb'
 import type { LearningSection } from '../types'
 import { SectionIcon } from '../utils/icons'
 
@@ -7,20 +8,28 @@ interface SearchHit {
   id: string
   title: string
   subtitle: string
-  sectionId: string
+  sectionId: string | null
   subId: string | null
   kind: string
   icon?: LearningSection['icon']
+  fileKind?: VaultFileRecord['kind']
 }
 
 interface SearchModalProps {
   open: boolean
   sections: LearningSection[]
+  vaultFiles: VaultFileRecord[]
   onClose: () => void
-  onNavigate: (sectionId: string, subId: string | null) => void
+  onNavigate: (sectionId: string | null, subId: string | null) => void
 }
 
-export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClose, onNavigate }) => {
+export const SearchModal: React.FC<SearchModalProps> = ({
+  open,
+  sections,
+  vaultFiles,
+  onClose,
+  onNavigate,
+}) => {
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -73,12 +82,33 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
         }
       }
     }
+
+    // Index all uploaded Files Vault items
+    for (const file of vaultFiles) {
+      const ownerSec = sections.find((s) => s.id === file.sectionId)
+      const ownerSub = ownerSec?.subSections.find((sub) => sub.id === file.subSectionId)
+      const location = ownerSub
+        ? `${ownerSec!.name} / ${ownerSub.name}`
+        : ownerSec
+          ? ownerSec.name
+          : 'Home / Unassigned'
+      out.push({
+        id: `vf-${file.id}`,
+        title: file.name,
+        subtitle: `${location} · ${formatFileSize(file.size)}${file.extractedText ? ` · ${file.extractedText.slice(0, 80)}` : ''}`,
+        sectionId: ownerSec?.id ?? null,
+        subId: ownerSub?.id ?? null,
+        kind: `FILE · ${file.kind.toUpperCase()}`,
+        fileKind: file.kind,
+      })
+    }
+
     return out
-  }, [sections])
+  }, [sections, vaultFiles])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return allHits.slice(0, 12)
+    if (!q) return allHits.slice(0, 14)
     return allHits
       .filter(
         (h) =>
@@ -86,7 +116,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
           h.subtitle.toLowerCase().includes(q) ||
           h.kind.toLowerCase().includes(q)
       )
-      .slice(0, 16)
+      .slice(0, 20)
   }, [allHits, query])
 
   if (!open) return null
@@ -113,7 +143,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
                 onClose()
               }
             }}
-            placeholder="Search your sections, sub-sections, notes, formulas, images..."
+            placeholder="Search sections, sub-sections, entries, PDFs, Word & image files..."
             className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
           />
           <button
@@ -127,7 +157,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
         <div className="max-h-96 overflow-y-auto p-2 space-y-0.5">
           {allHits.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">
-              Your workspace is empty. Create a section first to search your content.
+              Your workspace is empty. Create a section or upload a file first.
             </div>
           ) : results.length === 0 ? (
             <div className="py-10 text-center text-sm text-slate-500">No matches found for “{query}”.</div>
@@ -142,8 +172,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
                 className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-slate-100 dark:hover:bg-slate-800/80 transition cursor-pointer group"
               >
                 <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
-                  {hit.icon ? (
-                    <SectionIcon name={hit.icon} className="w-4 h-4 text-orange-500" />
+                  {hit.fileKind === 'image' ? (
+                    <FileImage className="w-4 h-4 text-emerald-500" />
+                  ) : hit.fileKind === 'docx' ? (
+                    <FileSpreadsheet className="w-4 h-4 text-sky-500" />
+                  ) : hit.fileKind === 'pdf' ? (
+                    <FileText className="w-4 h-4 text-rose-500" />
+                  ) : hit.icon ? (
+                    <SectionIcon name={hit.icon} className="w-4 h-4 text-[var(--ui-accent)]" />
                   ) : hit.kind === 'Sub-Section' ? (
                     <Folder className="w-4 h-4 text-sky-500" />
                   ) : (
@@ -159,7 +195,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, sections, onClos
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{hit.subtitle}</p>
                 </div>
-                <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-orange-500 shrink-0" />
+                <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-[var(--ui-accent)] shrink-0" />
               </button>
             ))
           )}

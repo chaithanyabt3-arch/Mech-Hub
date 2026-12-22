@@ -71,7 +71,6 @@ export const BlockCard: React.FC<BlockCardProps> = ({
   onMove,
   onToggleChecklistItem,
 }) => {
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [lightboxSrc, setLightboxSrc] = useState<{ src: string; caption?: string } | null>(null)
 
   const uniqueTypes = Array.from(new Set(block.parts.map((p) => p.type)))
@@ -299,23 +298,13 @@ export const BlockCard: React.FC<BlockCardProps> = ({
             >
               <Pencil className="w-3 h-3" />
             </button>
-            {confirmDelete ? (
-              <button
-                onClick={onDelete}
-                onBlur={() => setConfirmDelete(false)}
-                className="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-semibold cursor-pointer"
-              >
-                Delete?
-              </button>
-            ) : (
-              <button
-                onClick={() => setConfirmDelete(true)}
-                title="Delete entry"
-                className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            )}
+            <button
+              onClick={onDelete}
+              title="Delete entry"
+              className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
           </div>
         </div>
 

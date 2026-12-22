@@ -13,13 +13,25 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react'
+import type { VaultFileRecord } from '../store/fileVaultDb'
 import type { BlockType, ContentBlock, LearningSection, SubSection } from '../types'
 import { ACCENT_STYLES, SectionIcon } from '../utils/icons'
 import { BlockCard } from './BlockCard'
+import { FileVaultSection } from './FileVaultSection'
 
 interface SubSectionViewProps {
   section: LearningSection
   subSection: SubSection
+  allSections: LearningSection[]
+  vaultFiles: VaultFileRecord[]
+  onSaveVaultFile: (rec: VaultFileRecord) => Promise<void>
+  onDeleteVaultFile: (id: string) => Promise<void>
+  onSendVaultFile: (
+    file: VaultFileRecord,
+    sectionId: string,
+    subId?: string
+  ) => void
+  onOpenQuiz: () => void
   onEditSubSection: () => void
   onDeleteSubSection: () => void
   onAddBlock: (type: BlockType) => void
@@ -41,6 +53,12 @@ const ADD_BUTTONS: { type: BlockType; label: string; icon: React.ComponentType<{
 export const SubSectionView: React.FC<SubSectionViewProps> = ({
   section,
   subSection,
+  allSections,
+  vaultFiles,
+  onSaveVaultFile,
+  onDeleteVaultFile,
+  onSendVaultFile,
+  onOpenQuiz,
   onEditSubSection,
   onDeleteSubSection,
   onAddBlock,
@@ -52,7 +70,6 @@ export const SubSectionView: React.FC<SubSectionViewProps> = ({
   const [filterType, setFilterType] = useState<'all' | BlockType>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
-  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const visibleBlocks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -134,23 +151,13 @@ export const SubSectionView: React.FC<SubSectionViewProps> = ({
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
-            {confirmDelete ? (
-              <button
-                onClick={onDeleteSubSection}
-                onBlur={() => setConfirmDelete(false)}
-                className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
-              >
-                Confirm Delete
-              </button>
-            ) : (
-              <button
-                onClick={() => setConfirmDelete(true)}
-                title="Delete sub-section"
-                className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
+            <button
+              onClick={onDeleteSubSection}
+              title="Delete sub-section"
+              className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
@@ -174,6 +181,21 @@ export const SubSectionView: React.FC<SubSectionViewProps> = ({
           })}
         </div>
       </div>
+
+      {/* Collapsible Sub-Section Files Vault (with Upload File before Expand Files) */}
+      <FileVaultSection
+        files={vaultFiles}
+        sectionId={section.id}
+        subSectionId={subSection.id}
+        title="Sub-Section Files Vault"
+        sections={allSections}
+        defaultExpanded={vaultFiles.length > 0}
+        showUploadButton
+        onSaveFile={onSaveVaultFile}
+        onDeleteFile={onDeleteVaultFile}
+        onSendToSubSection={onSendVaultFile}
+        onOpenQuiz={onOpenQuiz}
+      />
 
       {/* Search + Filter + Expand/Collapse All Bar (compact for 100s of entries) */}
       {subSection.blocks.length > 0 && (

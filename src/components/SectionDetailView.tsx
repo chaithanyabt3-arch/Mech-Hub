@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import {
   ArrowDown,
   ArrowRight,
@@ -7,11 +7,23 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
+import type { VaultFileRecord } from '../store/fileVaultDb'
 import type { LearningSection, SubSection } from '../types'
 import { ACCENT_STYLES, SectionIcon } from '../utils/icons'
+import { FileVaultSection } from './FileVaultSection'
 
 interface SectionDetailViewProps {
   section: LearningSection
+  allSections: LearningSection[]
+  vaultFiles: VaultFileRecord[]
+  onSaveVaultFile: (rec: VaultFileRecord) => Promise<void>
+  onDeleteVaultFile: (id: string) => Promise<void>
+  onSendVaultFile: (
+    file: VaultFileRecord,
+    sectionId: string,
+    subId?: string
+  ) => void
+  onOpenQuiz: () => void
   onEditSection: () => void
   onDeleteSection: () => void
   onAddSubSection: () => void
@@ -23,6 +35,12 @@ interface SectionDetailViewProps {
 
 export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
   section,
+  allSections,
+  vaultFiles,
+  onSaveVaultFile,
+  onDeleteVaultFile,
+  onSendVaultFile,
+  onOpenQuiz,
   onEditSection,
   onDeleteSection,
   onAddSubSection,
@@ -31,16 +49,15 @@ export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
   onDeleteSubSection,
   onMoveSubSection,
 }) => {
-  const [confirmDeleteSec, setConfirmDeleteSec] = useState(false)
   const st = ACCENT_STYLES[section.accent]
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Section Header */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-wrap items-start justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-4 min-w-0">
-          <div className={`p-3.5 rounded-2xl ${st.badgeBg} ${st.badgeText} shrink-0`}>
-            <SectionIcon name={section.icon} className="w-7 h-7" />
+          <div className={`p-3 rounded-2xl ${st.badgeBg} ${st.badgeText} shrink-0`}>
+            <SectionIcon name={section.icon} className="w-6 h-6" />
           </div>
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight break-words">{section.name}</h1>
@@ -57,30 +74,34 @@ export const SectionDetailView: React.FC<SectionDetailViewProps> = ({
           >
             <Pencil className="w-3.5 h-3.5" /> Edit
           </button>
-          {confirmDeleteSec ? (
-            <button
-              onClick={onDeleteSection}
-              onBlur={() => setConfirmDeleteSec(false)}
-              className="px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold cursor-pointer"
-            >
-              Confirm Delete
-            </button>
-          ) : (
-            <button
-              onClick={() => setConfirmDeleteSec(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Delete
-            </button>
-          )}
+          <button
+            onClick={onDeleteSection}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-500/10 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
           <button
             onClick={onAddSubSection}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ui-btn-accent text-xs font-semibold shadow-sm cursor-pointer"
           >
             <FolderPlus className="w-4 h-4" /> Add Sub-Section
           </button>
         </div>
       </div>
+
+      {/* Collapsible Section Files Vault (Upload File sits before Expand/Collapse) */}
+      <FileVaultSection
+        files={vaultFiles}
+        sectionId={section.id}
+        title={`${section.name} — Files Vault`}
+        sections={allSections}
+        defaultExpanded={vaultFiles.length > 0}
+        showUploadButton
+        onSaveFile={onSaveVaultFile}
+        onDeleteFile={onDeleteVaultFile}
+        onSendToSubSection={onSendVaultFile}
+        onOpenQuiz={onOpenQuiz}
+      />
 
       {/* Sub-Sections List */}
       {section.subSections.length === 0 ? (

@@ -1,5 +1,7 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
+  ChevronDown,
+  ChevronRight,
   Download,
   FileImage,
   FileSpreadsheet,
@@ -17,10 +19,19 @@ import { processUploadedFile } from '../utils/fileExtractor'
 
 interface FileVaultSectionProps {
   files: VaultFileRecord[]
+  sectionId?: string
+  subSectionId?: string
+  title?: string
   sections: LearningSection[]
+  defaultExpanded?: boolean
+  showUploadButton?: boolean
   onSaveFile: (record: VaultFileRecord) => Promise<void>
   onDeleteFile: (id: string) => Promise<void>
-  onSendToSubSection: (file: VaultFileRecord, sectionId: string, subId: string) => void
+  onSendToSubSection: (
+    file: VaultFileRecord,
+    sectionId: string,
+    subId?: string
+  ) => void
   onOpenQuiz: () => void
 }
 
@@ -36,13 +47,27 @@ const KIND_STYLE: Record<
 
 export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
   files,
+  sectionId,
+  subSectionId,
+  title = 'Files Vault',
   sections,
+  defaultExpanded = false,
+  showUploadButton = false,
   onSaveFile,
   onDeleteFile,
   onSendToSubSection,
   onOpenQuiz,
 }) => {
-  const inputRef = useRef<HTMLInputElement>(null)
+  const headerUploadRef = useRef<HTMLInputElement>(null)
+  const [expanded, setExpanded] = useState(defaultExpanded)
+  const prevCountRef = useRef(files.length)
+  useEffect(() => {
+    if (files.length > prevCountRef.current) {
+      setExpanded(true)
+    }
+    prevCountRef.current = files.length
+  }, [files.length])
+
   const [dragging, setDragging] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [editingFile, setEditingFile] = useState<VaultFileRecord | null>(null)
@@ -60,6 +85,8 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
     for (const file of Array.from(fileList)) {
       try {
         const rec = await processUploadedFile(file)
+        if (sectionId) rec.sectionId = sectionId
+        if (subSectionId) rec.subSectionId = subSectionId
         await onSaveFile(rec)
         added += 1
       } catch {
@@ -68,19 +95,25 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
     }
     setProcessing(false)
     if (added > 0) {
-      setNotice(`Added ${added} file${added === 1 ? '' : 's'} to your vault.`)
+      setExpanded(true)
+      setNotice(`Added ${added} file${added === 1 ? '' : 's'} to vault.`)
       setTimeout(() => setNotice(null), 3500)
     }
   }
 
-  const sectionsWithSubs = sections.filter((s) => s.subSections.length > 0)
-  const chosenSection = sectionsWithSubs.find((s) => s.id === targetSecId) ?? sectionsWithSubs[0]
+  const chosenSection = sections.find((s) => s.id === targetSecId) ?? sections[0]
+  const chosenSub = chosenSection?.subSections.find((s) => s.id === targetSubId)
 
   const openSendModal = (file: VaultFileRecord) => {
     setSendingFile(file)
-    const firstSec = sectionsWithSubs[0]
-    setTargetSecId(firstSec?.id ?? '')
-    setTargetSubId(firstSec?.subSections[0]?.id ?? '')
+    const preferredSec = sectionId
+      ? sections.find((s) => s.id === sectionId) ?? sections[0]
+      : sections[0]
+    const preferredSub = subSectionId
+      ? preferredSec?.subSections.find((s) => s.id === subSectionId)
+      : preferredSec?.subSections[0]
+    setTargetSecId(preferredSec?.id ?? '')
+    setTargetSubId(preferredSub?.id ?? '')
   }
 
   const handleDownload = (file: VaultFileRecord) => {
@@ -101,148 +134,166 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-bold text-base">Files Vault &amp; Quiz Generator</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Dump your PDF, Word (.docx), Image, or TXT files here. Send content into sub-sections or generate an MCQ quiz from everything.
-          </p>
-        </div>
+    <section
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+        if (!expanded) setExpanded(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        void handleFiles(e.dataTransfer.files)
+      }}
+      className={`rounded-2xl border bg-white dark:bg-slate-900 transition ${
+        dragging
+          ? 'ui-border-accent ring-2 ring-[var(--ui-accent)]/25'
+          : 'border-slate-200 dark:border-slate-800'
+      }`}
+    >
+      {/* Compact Header with Upload (optional) + Expand / Collapse + Quiz */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
         <button
-          onClick={onOpenQuiz}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ui-btn-accent text-xs font-semibold shadow-sm cursor-pointer shrink-0"
+          onClick={() => setExpanded((e) => !e)}
+          className="flex items-center gap-2 text-left cursor-pointer min-w-0"
         >
-          <HelpCircle className="w-4 h-4" />
-          Generate MCQ Quiz
+          <span className="text-slate-400 shrink-0">
+            {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </span>
+          <h2 className="font-bold text-xs sm:text-sm truncate">{title}</h2>
+          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+            {files.length}
+          </span>
         </button>
-      </div>
 
-      {/* Dropzone */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDragging(false)
-          void handleFiles(e.dataTransfer.files)
-        }}
-        onClick={() => inputRef.current?.click()}
-        className={`rounded-xl border-2 border-dashed px-4 py-6 text-center cursor-pointer transition ${
-          dragging
-            ? 'ui-border-accent bg-orange-50/50 dark:bg-orange-500/10'
-            : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-slate-50/60 dark:bg-slate-950/40'
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept=".pdf,.docx,.txt,.md,.csv,image/*"
-          className="hidden"
-          onChange={(e) => {
-            void handleFiles(e.target.files)
-            e.target.value = ''
-          }}
-        />
-        <UploadCloud className="w-7 h-7 mx-auto text-slate-400 mb-1.5" />
-        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-          {processing
-            ? 'Reading & extracting file content...'
-            : 'Drop PDF, Word (.docx), Image, or TXT files here — or click to browse'}
-        </div>
-        <div className="text-[11px] text-slate-400 mt-0.5">
-          Stored privately in browser IndexedDB (handles large files safely)
-        </div>
-      </div>
-
-      {notice && (
-        <div className="rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-          {notice}
-        </div>
-      )}
-
-      {/* Uploaded Files Compact List */}
-      {files.length > 0 && (
-        <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(300px,1fr))] max-h-72 overflow-y-auto pr-1">
-          {files.map((file) => {
-            const ks = KIND_STYLE[file.kind]
-            const Icon = ks.icon
-            const charCount = file.extractedText.trim().length
-            return (
-              <div
-                key={file.id}
-                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40"
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {showUploadButton && (
+            <>
+              <input
+                ref={headerUploadRef}
+                type="file"
+                multiple
+                accept=".pdf,.docx,.txt,.md,.csv,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  void handleFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <button
+                onClick={() => headerUploadRef.current?.click()}
+                disabled={processing}
+                title="Upload PDF, Word, Image, or TXT file"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-[var(--ui-accent)] hover:text-[var(--ui-accent)] text-[11px] font-semibold transition cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  {file.kind === 'image' && file.dataUrl ? (
-                    <img
-                      src={file.dataUrl}
-                      alt={file.name}
-                      className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                    />
-                  ) : (
-                    <div className={`p-1.5 rounded-lg ${ks.color} shrink-0`}>
-                      <Icon className="w-4 h-4" />
+                <UploadCloud className="w-3 h-3" />
+                {processing ? 'Uploading...' : 'Upload File'}
+              </button>
+            </>
+          )}
+          <button
+            onClick={() => setExpanded((e) => !e)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-slate-400 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+          >
+            {expanded ? 'Collapse Files' : 'Expand Files'}
+          </button>
+          <button
+            onClick={onOpenQuiz}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ui-btn-accent text-[11px] font-semibold cursor-pointer"
+          >
+            <HelpCircle className="w-3 h-3" /> Quiz
+          </button>
+        </div>
+      </div>
+
+      {/* Expandable Body */}
+      {expanded && (
+        <div className="px-4 pb-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          {notice && (
+            <div className="rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+              {notice}
+            </div>
+          )}
+
+          {files.length === 0 ? (
+            <div className="text-center text-xs text-slate-400 py-2">
+              No files uploaded yet — click <strong>Upload File</strong> above or drag &amp; drop files onto this bar.
+            </div>
+          ) : (
+            <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(330px,1fr))] max-h-64 overflow-y-auto pr-1">
+              {files.map((file) => {
+                const ks = KIND_STYLE[file.kind]
+                const Icon = ks.icon
+                const charCount = file.extractedText.trim().length
+                return (
+                  <div
+                    key={file.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      {file.kind === 'image' && file.dataUrl ? (
+                        <img
+                          src={file.dataUrl}
+                          alt={file.name}
+                          className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                        />
+                      ) : (
+                        <div className={`p-1.5 rounded-lg ${ks.color} shrink-0`}>
+                          <Icon className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{file.name}</div>
+                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis">
+                          <span>{ks.label}</span>
+                          <span>· {formatFileSize(file.size)}</span>
+                          <span className="truncate">
+                            · {charCount > 0 ? `${charCount.toLocaleString()} chars` : 'no text'}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate">{file.name}</div>
-                    <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2">
-                      <span>{ks.label}</span>
-                      <span>· {formatFileSize(file.size)}</span>
-                      <span>
-                        · {charCount > 0 ? `${charCount.toLocaleString()} chars extracted` : 'Add notes for quiz'}
-                      </span>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        onClick={() => {
+                          setEditingFile(file)
+                          setDraftText(file.extractedText)
+                        }}
+                        title="View / edit extracted text or notes"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-500/15 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => openSendModal(file)}
+                        disabled={sections.length === 0}
+                        title="Move file to another vault"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 cursor-pointer"
+                      >
+                        <FolderOutput className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDownload(file)}
+                        title="Download file"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => void onDeleteFile(file.id)}
+                        title="Remove file"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => {
-                      setEditingFile(file)
-                      setDraftText(file.extractedText)
-                    }}
-                    title="View / edit extracted text or image notes"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-500/15 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => openSendModal(file)}
-                    disabled={sectionsWithSubs.length === 0}
-                    title={
-                      sectionsWithSubs.length === 0
-                        ? 'Create a section & sub-section first'
-                        : 'Send content to a sub-section'
-                    }
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 disabled:opacity-30 cursor-pointer"
-                  >
-                    <FolderOutput className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDownload(file)}
-                    title="Download file"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => void onDeleteFile(file.id)}
-                    title="Remove file"
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -260,7 +311,7 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
               <div className="min-w-0">
                 <h3 className="font-bold text-sm truncate">{editingFile.name}</h3>
                 <p className="text-[11px] text-slate-400">
-                  Edit extracted text or add key facts (used when sending to sub-sections &amp; generating MCQs).
+                  Edit extracted text or add key facts (used when moving to content entries &amp; generating MCQs).
                 </p>
               </div>
               <button
@@ -307,7 +358,7 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
         </div>
       )}
 
-      {/* Send File Content to Sub-Section Modal */}
+      {/* Move File to Selected Section / Sub-Section Files Vault */}
       {sendingFile && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
@@ -318,13 +369,13 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
             className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-5 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm">Add to Sub-Section</h3>
+              <h3 className="font-bold text-sm">Move File to Files Vault</h3>
               <button onClick={() => setSendingFile(null)} className="text-slate-400 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="text-xs text-slate-500">
-              Send <strong className="text-slate-800 dark:text-white">{sendingFile.name}</strong> into:
+              Move <strong className="text-slate-800 dark:text-white">{sendingFile.name}</strong> into:
             </div>
             <div className="space-y-3">
               <label className="block">
@@ -332,30 +383,33 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
                 <select
                   value={chosenSection?.id ?? ''}
                   onChange={(e) => {
-                    const sec = sectionsWithSubs.find((s) => s.id === e.target.value)
+                    const sec = sections.find((s) => s.id === e.target.value)
                     setTargetSecId(e.target.value)
                     setTargetSubId(sec?.subSections[0]?.id ?? '')
                   }}
                   className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs outline-none"
                 >
-                  {sectionsWithSubs.map((s) => (
+                  {sections.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
                   ))}
                 </select>
               </label>
+
               <label className="block">
-                <span className="text-[11px] font-semibold text-slate-500">Sub-Section</span>
+                <span className="text-[11px] font-semibold text-slate-500">Sub-Section Files Vault</span>
                 <select
                   value={targetSubId}
                   onChange={(e) => setTargetSubId(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs outline-none"
                 >
+                  <option value="">Section Files Vault (top level)</option>
                   {(chosenSection?.subSections ?? []).map((sub) => (
                     <option key={sub.id} value={sub.id}>{sub.name}</option>
                   ))}
                 </select>
               </label>
             </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setSendingFile(null)}
@@ -365,16 +419,23 @@ export const FileVaultSection: React.FC<FileVaultSectionProps> = ({
               </button>
               <button
                 onClick={() => {
-                  if (chosenSection && targetSubId) {
-                    onSendToSubSection(sendingFile, chosenSection.id, targetSubId)
-                    setNotice(`Added "${sendingFile.name}" into ${chosenSection.name}.`)
+                  if (chosenSection) {
+                    onSendToSubSection(
+                      sendingFile,
+                      chosenSection.id,
+                      targetSubId || undefined
+                    )
+                    const destName = chosenSub
+                      ? `${chosenSection.name} / ${chosenSub.name}`
+                      : chosenSection.name
+                    setNotice(`Moved "${sendingFile.name}" to ${destName} Files Vault.`)
                     setTimeout(() => setNotice(null), 3500)
                   }
                   setSendingFile(null)
                 }}
                 className="px-4 py-1.5 rounded-lg ui-btn-accent text-xs font-semibold cursor-pointer"
               >
-                Add Content
+                Move File
               </button>
             </div>
           </div>
